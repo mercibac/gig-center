@@ -297,6 +297,12 @@ export component MainWindow inherits Window {
     // field could be set to a pair that leaves a strip of desktop showing.
     in-out property <string> snap-ratio: "";
 
+    // --- Advanced: how long LAUNCH waits before the snap runs ---
+    // Seconds, empty-means-default like the rest. In the same group as the
+    // width because both are the snap: the wait decides whether there is a
+    // Gig Performer window to find, the width decides where it goes.
+    in-out property <string> snap-delay: "";
+
     // --- Version ---
     // Pushed from Rust so the label can never disagree with Cargo.toml.
     // See src/version.rs for why it reads V1.0 and not V1.0.0.
@@ -554,15 +560,16 @@ export component MainWindow inherits Window {
             // rows sat behind a scrollbar while a third of the window's height
             // went unused below the panel.
             //
-            // 1240px is measured against the content — ~1075px of rows and
+            // 1375px is measured against the content — ~1210px of rows and
             // notes plus ~165px of title, padding and the button row — and it
             // stays a cap rather than a plain height, so a tall window does not
             // stretch the panel past its own content. A window shorter than
             // that still scrolls, which is what the ScrollView and its gutter
             // are for. It was 920px before the Window names group added a
-            // heading, two rows and a note, and 1100px before the Window split
-            // group added a heading, one row and another note.
-            height: min(root.advanced-expanded ? 1240px : 520px, parent.height - 32px);
+            // heading, two rows and a note, 1100px before the Window split
+            // group added a heading, one row and another note, and 1240px
+            // before the snap delay added a second row and note to that group.
+            height: min(root.advanced-expanded ? 1375px : 520px, parent.height - 32px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
 
@@ -820,6 +827,20 @@ export component MainWindow inherits Window {
 
                             Text {
                                 text: "How much of the screen width Open Stage Control gets when LAUNCH snaps the two windows. Gig Performer takes the rest, so this is the only number to set. Anything outside 10 to 90 is pulled back to the nearest end, and the console says which width it used.";
+                                color: #9a9a9a;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            PathRow {
+                                label: "Snap delay:";
+                                placeholder: "30s";
+                                show-browse: false;
+                                path <=> root.snap-delay;
+                            }
+
+                            Text {
+                                text: "How long LAUNCH waits for Gig Performer to finish loading before it snaps. Gig Performer only puts the gig file's name in its title bar once the file is open, so a wait shorter than the load leaves the snap with nothing to match — raise it for a big gig, drop it to 0 when Gig Performer is already up. Anything outside 0 to 180 seconds is pulled back to the nearest end, and the console says which wait it used.";
                                 color: #9a9a9a;
                                 font-size: 12px;
                                 wrap: word-wrap;

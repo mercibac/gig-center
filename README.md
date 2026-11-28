@@ -261,6 +261,7 @@ working directory instead — the repository root, in practice.
 | `executables` | Where Gig Performer and Open Stage Control live — see below |
 | `window_names` | Which windows LAUNCH snaps into place — see below |
 | `snap_ratio` | How much of the width Open Stage Control gets when they are snapped — see below |
+| `snap_delay` | How long LAUNCH waits for the gig to load before it snaps — see below |
 
 `defender_images` holds one path per Defender step, set from **Advanced** in the
 settings dialog. An empty entry, which is the default, means the image compiled
@@ -316,9 +317,10 @@ so clearing a field restores it:
 The Gig Performer default is a gig file's name, because that is what Gig
 Performer puts in its title bar once the file has loaded — so it goes stale
 whenever a gig file is renamed, which is mainly what this is for. The snap runs
-30s after the programs start, since there is nothing to match until loading has
-finished, and it names the string it searched for when it finds nothing. That
-line is the only way to tell a mistyped name from an app that never started.
+once `snap_delay` has elapsed — 30s by default — since there is nothing to match
+until loading has finished, and it names the string it searched for when it
+finds nothing. That line is the only way to tell a mistyped name from an app
+that never started.
 
 `open_stage_control` also drives the window LAUNCH brings to the front before
 sending the F5 that starts the Open Stage Control server. One name covers both
@@ -333,7 +335,7 @@ apart.
 
 Both contain the built-in name, and windows are searched front to back, so
 which one the snap moved used to depend on which had been clicked last —
-clicking the launcher during the 30s wait was enough to get it snapped into
+clicking the launcher during the wait was enough to get it snapped into
 place while the controls stayed where they were. The snap now passes over a
 window whose *whole* title is the built-in name, since that is the launcher
 and nothing else; with only one match, or with none that are more specific,
@@ -367,6 +369,24 @@ would hide a window instead of narrowing it. The console names the width it
 used on every LAUNCH, and says so plainly when a value was clamped or could not
 be read at all — the same reasoning as the window names above, where a setting
 that did not take effect must not look like an app that failed to start.
+
+`snap_delay` is the other half of that **Advanced → Window split** group: how
+many seconds LAUNCH waits after starting both programs before it snaps them.
+The wait is not a safety margin — Gig Performer only writes the gig file's name
+into its title bar once loading has finished, so a wait shorter than the load
+leaves the snap with nothing to match and the two windows where they were.
+How long loading takes belongs to the rig and the gig file rather than to this
+program, which is the whole reason the number is a setting: raise it for a big
+gig on a slower machine, drop it to `0` when Gig Performer is already up with
+its gig open and the only thing wanted is the snap.
+
+Empty means the built-in **30s**, which is where the snap has always run, so
+clearing the field restores it. Read as loosely as the width, since it is the
+same kind of text box: `30`, `30s`, `30 sec`, `30 seconds` and `7,5` all mean
+what they look like. Anything outside **0 to 180** seconds is pulled back to the
+nearest end — `3000` typed for `30` would otherwise leave LAUNCH looking hung
+for the best part of an hour — and the console names the wait it used, or says
+the field could not be read.
 
 A packaged build keeps its own `settings.json` next to the `.exe`. Nothing ships
 bundled alongside it, so a fresh install starts from the built-in defaults and

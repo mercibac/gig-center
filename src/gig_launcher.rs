@@ -238,12 +238,12 @@ pub fn main(settings: Settings) {
                 "\nNetwork is secure. Ready to launch Gig Performer and Open Stage Control..."
             );
             launch_programs(&settings);
-            // 30s, which is exactly when the surviving snap has always run:
-            // there used to be an earlier pass at 10s looking for a different
-            // gig name, and this one 20s behind it. The wait is the point —
-            // Gig Performer only puts the gig file's name in its title once
-            // loading has finished, and until then there is nothing to match.
-            thread::sleep(Duration::from_secs(30));
+            // The wait is the point — Gig Performer only puts the gig file's
+            // name in its title once loading has finished, and until then
+            // there is nothing to match. How long that takes belongs to the
+            // rig rather than to this program, so the Advanced field decides
+            // and snap.rs says in the console what it made of it.
+            crate::snap::wait_before_snap(&settings.snap_delay);
             crate::snap::snap_gig_windows(&settings.window_names, &settings.snap_ratio);
         } else {
             console_log!("\nPlease check your phone hotspot and try again.");

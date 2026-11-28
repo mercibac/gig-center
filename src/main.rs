@@ -114,6 +114,7 @@ fn main() -> Result<(), slint::PlatformError> {
     seed_executables(&app, &settings.executables);
     seed_window_names(&app, &settings.window_names);
     seed_snap_ratio(&app, &settings.snap_ratio);
+    seed_snap_delay(&app, &settings.snap_delay);
     app.set_console_text("System initialized. Awaiting command...\n".into());
 
     // Shared with every UI callback below. Slint runs them all on this
@@ -248,6 +249,10 @@ fn main() -> Result<(), slint::PlatformError> {
             .upgrade()
             .map(|app| app.get_snap_ratio().to_string())
             .unwrap_or_default();
+        let chosen_snap_delay = app_weak_save
+            .upgrade()
+            .map(|app| app.get_snap_delay().to_string())
+            .unwrap_or_default();
 
         let new_settings = settings::merge_from_form(
             stored,
@@ -261,6 +266,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 executables: chosen_programs,
                 window_names: chosen_window_names,
                 snap_ratio: &chosen_snap_ratio,
+                snap_delay: &chosen_snap_delay,
             },
         );
 
@@ -277,6 +283,7 @@ fn main() -> Result<(), slint::PlatformError> {
             seed_executables(&app, &new_settings.executables);
             seed_window_names(&app, &new_settings.window_names);
             seed_snap_ratio(&app, &new_settings.snap_ratio);
+            seed_snap_delay(&app, &new_settings.snap_delay);
 
             // Follow the devices that were just saved. Without this the meter
             // and the listener stay on whatever they opened last, so a new
@@ -310,6 +317,7 @@ fn main() -> Result<(), slint::PlatformError> {
             seed_executables(&app, &stored.executables);
             seed_window_names(&app, &stored.window_names);
             seed_snap_ratio(&app, &stored.snap_ratio);
+            seed_snap_delay(&app, &stored.snap_delay);
         }
     });
 
@@ -575,6 +583,12 @@ fn read_window_names(app: MainWindow) -> WindowNames {
 /// one property holding one string is not a struct worth naming.
 fn seed_snap_ratio(app: &MainWindow, ratio: &str) {
     app.set_snap_ratio(ratio.into());
+}
+
+/// Push the stored snap delay into its Advanced field, like the ratio above,
+/// and read back inline in the save callback for the same reason.
+fn seed_snap_delay(app: &MainWindow, delay: &str) {
+    app.set_snap_delay(delay.into());
 }
 
 /// The path currently in one Advanced field, named by the slot the UI passes.
