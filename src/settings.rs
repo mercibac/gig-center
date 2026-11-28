@@ -149,6 +149,17 @@ pub struct Settings {
     /// reads it, and says in the console what it made of it.
     #[serde(default)]
     pub snap_ratio: String,
+    /// How long LAUNCH waits for Gig Performer to finish loading before it
+    /// snaps the two windows, in seconds. Only that wait: the shorter pauses
+    /// LAUNCH takes between its own steps are not settings, because none of
+    /// them is waiting on how big a gig file is.
+    ///
+    /// A string for the same reason as [`Self::snap_ratio`] — empty means the
+    /// wait built into the exe, and that is what the Default button writes.
+    /// [`crate::snap::snap_delay`] reads it, and says in the console what it
+    /// made of it.
+    #[serde(default)]
+    pub snap_delay: String,
 }
 
 /// serde needs a function for a non-false default.
@@ -170,6 +181,7 @@ impl Default for Settings {
             executables: Executables::default(),
             window_names: WindowNames::default(),
             snap_ratio: String::new(),
+            snap_delay: String::new(),
         }
     }
 }
@@ -239,9 +251,9 @@ pub fn save_settings(settings: &Settings) {
 ///   face value would wipe the remembered device, so an empty one keeps
 ///   whatever was stored.
 /// - The Advanced groups — the Defender images, the two executables, the two
-///   window names and the snap ratio — follow the opposite rule to the
-///   dropdowns: an empty one means "use the built-in default", not "keep what
-///   was stored". Carrying the
+///   window names, the snap ratio and the snap delay — follow the opposite rule
+///   to the dropdowns: an empty one means "use the built-in default", not "keep
+///   what was stored". Carrying the
 ///   stored value over instead would make the Default button impossible, since
 ///   clearing a field would just restore the old one on save.
 pub fn merge_from_form(stored: Settings, form: FormInput) -> Settings {
@@ -265,6 +277,7 @@ pub fn merge_from_form(stored: Settings, form: FormInput) -> Settings {
         executables: form.executables.trimmed(),
         window_names: form.window_names.trimmed(),
         snap_ratio: form.snap_ratio.trim().to_string(),
+        snap_delay: form.snap_delay.trim().to_string(),
     }
 }
 
@@ -285,6 +298,7 @@ pub struct FormInput<'a> {
     pub executables: Executables,
     pub window_names: WindowNames,
     pub snap_ratio: &'a str,
+    pub snap_delay: &'a str,
 }
 
 #[cfg(test)]
@@ -313,6 +327,7 @@ mod tests {
                 ..Default::default()
             },
             snap_ratio: "50".into(),
+            snap_delay: "45".into(),
         }
     }
 
@@ -330,6 +345,7 @@ mod tests {
             executables: Executables::default(),
             window_names: WindowNames::default(),
             snap_ratio: "",
+            snap_delay: "",
         }
     }
 
@@ -553,6 +569,10 @@ mod tests {
             parsed.snap_ratio, "",
             "a file without snap_ratio must read as the built-in share"
         );
+        assert_eq!(
+            parsed.snap_delay, "",
+            "a file without snap_delay must read as the built-in wait"
+        );
         assert_eq!(parsed.phone_name, "MERBAC PRO");
     }
 
@@ -592,5 +612,43 @@ mod tests {
             },
         );
         assert_eq!(saved.snap_ratio, "29 %");
+    }
+
+    #[test]
+    fn a_chosen_snap_delay_is_saved() {
+        let saved = merge_from_form(
+            stored(),
+            FormInput {
+                snap_delay: "12",
+                ..form()
+            },
+        );
+        assert_eq!(saved.snap_delay, "12");
+    }
+
+    /// The same guard the ratio has: clearing the delay has to mean "go back to
+    /// the built-in wait", not "keep the one on disk" — `stored()` holds 45, so
+    /// a fallback would show.
+    #[test]
+    fn clearing_the_snap_delay_restores_the_built_in_wait() {
+        let saved = merge_from_form(stored(), form());
+        assert_eq!(
+            saved.snap_delay, "",
+            "an empty delay field fell back to the stored one, so Default cannot work"
+        );
+    }
+
+    /// Trimmed here as well as in `snap_delay`, so what is written to disk is
+    /// what comes back into the field on the next open.
+    #[test]
+    fn the_snap_delay_is_trimmed() {
+        let saved = merge_from_form(
+            stored(),
+            FormInput {
+                snap_delay: "  12 s  ",
+                ..form()
+            },
+        );
+        assert_eq!(saved.snap_delay, "12 s");
     }
 }

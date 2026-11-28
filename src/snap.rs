@@ -34,6 +34,30 @@ pub const SNAP_RATIO_MIN_PERCENT: f32 = 10.0;
 /// The same floor seen from the other end, where Gig Performer is the sliver.
 pub const SNAP_RATIO_MAX_PERCENT: f32 = 90.0;
 
+/// How long LAUNCH waits after starting both programs before it snaps them, in
+/// seconds. The wait is the point rather than a safety margin: Gig Performer
+/// only puts the gig file's name in its title bar once loading has finished,
+/// and until then there is nothing for [`snap_gig_windows`] to match.
+///
+/// 30 because that is exactly when the surviving snap has always run — there
+/// used to be an earlier pass at 10s looking for a different gig name, and this
+/// one 20s behind it. How long loading actually takes is a property of the rig
+/// and the gig file rather than of this program, which is why the Advanced
+/// section can override it.
+pub const SNAP_DELAY_DEFAULT_SECONDS: f32 = 30.0;
+
+/// No wait at all is a real answer rather than a mistake: a Gig Performer that
+/// was already up with its gig loaded before LAUNCH ran has the right title bar
+/// from the first moment, and waiting 30s to move two windows that are already
+/// there is the complaint this setting exists to answer.
+pub const SNAP_DELAY_MIN_SECONDS: f32 = 0.0;
+
+/// Three minutes, which no gig file on this rig comes close to. The ceiling is
+/// for typos rather than for patience: `3000` for `30` would otherwise leave
+/// LAUNCH looking hung for the best part of an hour, with nothing on screen to
+/// say it was still counting.
+pub const SNAP_DELAY_MAX_SECONDS: f32 = 180.0;
+
 /// The window title to search for: the one set in the Advanced settings, or the
 /// default above when that field is empty.
 ///
@@ -120,6 +144,97 @@ pub fn snap_width(chosen: &str) -> SnapWidth {
     } else {
         SnapWidth::Clamped { asked, used }
     }
+}
+
+/// What the Advanced delay field was read as. The same four answers as
+/// [`SnapWidth`], and for the same reason: a field that could not be read and a
+/// field left empty both end up waiting the built-in time, and the console line
+/// is the only place they can still be told apart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SnapDelay {
+    /// The field was empty: the built-in wait.
+    BuiltIn,
+    /// A number of seconds that was usable exactly as typed.
+    Chosen(f32),
+    /// A number outside the allowed range, pulled back to the nearest end.
+    Clamped { asked: f32, used: f32 },
+    /// Not a number at all. The built-in wait is used.
+    Unreadable,
+}
+
+impl SnapDelay {
+    /// The number of seconds to actually wait.
+    pub fn seconds(self) -> f32 {
+        match self {
+            SnapDelay::BuiltIn | SnapDelay::Unreadable => SNAP_DELAY_DEFAULT_SECONDS,
+            SnapDelay::Chosen(seconds) => seconds,
+            SnapDelay::Clamped { used, .. } => used,
+        }
+    }
+}
+
+/// Read the Advanced delay field as how long to wait before snapping.
+///
+/// Lenient in the same ways [`snap_width`] is, and for the same reasons: the
+/// placeholder carries an `s`, so `30s` has to mean what it looks like, and
+/// this rig's Windows is French, where the numeric keypad types a comma where
+/// the decimal point goes. The longest spelling is stripped first — `secs` ends
+/// in an `s` of its own, so taking the short suffix first would leave `sec`
+/// behind and turn a readable field into an unreadable one.
+pub fn snap_delay(chosen: &str) -> SnapDelay {
+    let chosen = chosen.trim();
+    if chosen.is_empty() {
+        return SnapDelay::BuiltIn;
+    }
+
+    let lowered = chosen.to_lowercase();
+    let mut number = lowered.as_str();
+    for suffix in ["seconds", "secs", "sec", "s"] {
+        if let Some(stripped) = number.strip_suffix(suffix) {
+            number = stripped;
+            break;
+        }
+    }
+    let number = number.trim().replace(',', ".");
+
+    let Ok(asked) = number.parse::<f32>() else {
+        return SnapDelay::Unreadable;
+    };
+    // Not redundant after a successful parse: Rust reads "inf" and "NaN" as
+    // floats, and both would come back out of `clamp` looking like a wait.
+    if !asked.is_finite() {
+        return SnapDelay::Unreadable;
+    }
+
+    let used = asked.clamp(SNAP_DELAY_MIN_SECONDS, SNAP_DELAY_MAX_SECONDS);
+    if used == asked {
+        SnapDelay::Chosen(asked)
+    } else {
+        SnapDelay::Clamped { asked, used }
+    }
+}
+
+/// Wait for Gig Performer to finish loading, then say how long that was.
+///
+/// Here rather than in [`crate::gig_launcher`] so the line about the wait sits
+/// beside the one about the width in the console, and so the two Advanced
+/// fields that govern the snap are read in the same place.
+pub fn wait_before_snap(chosen: &str) {
+    let delay = snap_delay(chosen);
+    match delay {
+        SnapDelay::BuiltIn => {
+            console_log!("Waiting the built-in {SNAP_DELAY_DEFAULT_SECONDS}s for the gig to load.")
+        }
+        SnapDelay::Chosen(seconds) => console_log!("Waiting {seconds}s for the gig to load."),
+        SnapDelay::Clamped { asked, used } => console_log!(
+            "A wait of {asked}s is outside {SNAP_DELAY_MIN_SECONDS}-{SNAP_DELAY_MAX_SECONDS}s; waiting {used}s instead."
+        ),
+        SnapDelay::Unreadable => console_log!(
+            "Could not read \"{chosen}\" as a wait; using the built-in {SNAP_DELAY_DEFAULT_SECONDS}s."
+        ),
+    }
+
+    thread::sleep(Duration::from_secs_f32(delay.seconds()));
 }
 
 /// The two window widths for a screen this wide.
@@ -627,6 +742,84 @@ mod tests {
     fn infinity_and_nan_are_unreadable() {
         assert_eq!(snap_width("inf"), SnapWidth::Unreadable);
         assert_eq!(snap_width("NaN"), SnapWidth::Unreadable);
+    }
+
+    #[test]
+    fn an_empty_delay_field_uses_the_built_in_wait() {
+        assert_eq!(snap_delay(""), SnapDelay::BuiltIn);
+        assert_eq!(snap_delay("   "), SnapDelay::BuiltIn);
+        assert_eq!(snap_delay("").seconds(), SNAP_DELAY_DEFAULT_SECONDS);
+    }
+
+    #[test]
+    fn a_chosen_delay_is_used() {
+        assert_eq!(snap_delay("45"), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("45").seconds(), 45.0);
+    }
+
+    /// No wait is a choice, not a mistake, so it has to survive the floor: a
+    /// Gig Performer already up with its gig loaded needs no wait at all.
+    #[test]
+    fn no_wait_at_all_is_allowed() {
+        assert_eq!(snap_delay("0"), SnapDelay::Chosen(0.0));
+        assert_eq!(snap_delay("0s").seconds(), 0.0);
+    }
+
+    /// Every spelling of the same wait the field invites: its placeholder
+    /// carries an `s`, and the rig's numeric keypad types a comma where the
+    /// decimal point goes. `secs` is the one that would break a shortest-first
+    /// strip, which is why the suffixes are tried longest first.
+    #[test]
+    fn a_delay_may_carry_a_seconds_suffix_spaces_or_a_comma() {
+        assert_eq!(snap_delay("45s"), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("  45 S  "), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("45 sec"), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("45 secs"), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("45 seconds"), SnapDelay::Chosen(45.0));
+        assert_eq!(snap_delay("7,5"), SnapDelay::Chosen(7.5));
+    }
+
+    /// The typo guard this ceiling exists for: `3000` for `30` would leave
+    /// LAUNCH looking hung for the best part of an hour.
+    #[test]
+    fn a_delay_above_the_ceiling_is_pulled_back() {
+        assert_eq!(
+            snap_delay("3000"),
+            SnapDelay::Clamped {
+                asked: 3000.0,
+                used: SNAP_DELAY_MAX_SECONDS,
+            }
+        );
+    }
+
+    #[test]
+    fn a_negative_delay_is_pulled_back_to_no_wait() {
+        assert_eq!(
+            snap_delay("-5"),
+            SnapDelay::Clamped {
+                asked: -5.0,
+                used: SNAP_DELAY_MIN_SECONDS,
+            }
+        );
+        assert_eq!(snap_delay("-5").seconds(), SNAP_DELAY_MIN_SECONDS);
+    }
+
+    /// Not the same answer as an empty field, though both end on the built-in
+    /// wait: only this one lets the console say the field was the problem.
+    /// `"soon"` ends in an `n`, `"secs"` is the bare suffix with no number.
+    #[test]
+    fn a_delay_that_is_not_a_number_is_unreadable() {
+        assert_eq!(snap_delay("soon"), SnapDelay::Unreadable);
+        assert_eq!(snap_delay("secs"), SnapDelay::Unreadable);
+        assert_eq!(snap_delay("soon").seconds(), SNAP_DELAY_DEFAULT_SECONDS);
+    }
+
+    /// The same float trap the width has: `clamp` would hand back something
+    /// that looks like a perfectly good wait.
+    #[test]
+    fn an_infinite_delay_is_unreadable() {
+        assert_eq!(snap_delay("inf"), SnapDelay::Unreadable);
+        assert_eq!(snap_delay("NaN"), SnapDelay::Unreadable);
     }
 
     /// The screenshot the built-in share was measured from: 555px of 1920,
