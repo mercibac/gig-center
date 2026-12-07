@@ -61,8 +61,9 @@ pub const SNAP_DELAY_MAX_SECONDS: f32 = 180.0;
 /// The window title to search for: the one set in the Advanced settings, or the
 /// default above when that field is empty.
 ///
-/// The empty case is not a nicety. [`find_window_by_title`] matches with
-/// `contains`, and every string contains `""`, so an empty field would match
+/// The empty case is not a nicety. [`find_window_to_snap`] and
+/// [`find_launcher_window`] match with `contains`, and every string contains
+/// `""`, so an empty field would match
 /// the first visible window that has a title at all — most likely Gig Center
 /// itself, which would then be the thing dragged into half the screen.
 ///
@@ -460,17 +461,41 @@ fn matching_windows(title_substring: &str) -> Vec<(String, HWND)> {
     data.found
 }
 
-/// Find a window whose title contains the given substring (case-insensitive),
-/// the frontmost one where several match.
+/// Which of the matching windows is Open Stage Control's launcher, as an index
+/// into `titles` — the mirror image of [`preferred_window`].
 ///
-/// What the F5 step wants: at the moment it runs, the launcher is the only
-/// Open Stage Control window there is, and it is the one that has to come
-/// forward.
-pub fn find_window_by_title(title_substring: &str) -> Option<HWND> {
-    matching_windows(title_substring)
-        .into_iter()
-        .next()
-        .map(|(_, hwnd)| hwnd)
+/// The F5 that starts the server belongs to the launcher, the window whose
+/// whole title is the bare product name. The surface appends the version and
+/// the loaded session, and F5 means nothing there. Front to back, the surface
+/// can be the first match even while the server is down — stopped from the
+/// launcher, say, with the surface left open — and pressing F5 into it would
+/// leave every retry failing with nothing on screen to say why.
+///
+/// Compared against `built_in` for the same reason [`preferred_window`] is: it
+/// is a constant in this file, so no setting can collide with it by being
+/// precise. No bare-named match leaves the frontmost one, which is what the F5
+/// step took before this existed, and what a window-name setting naming some
+/// other title still needs.
+pub fn preferred_launcher(titles: &[&str], built_in: &str) -> Option<usize> {
+    if titles.is_empty() {
+        return None;
+    }
+    let built_in = built_in.trim().to_lowercase();
+    let launcher = titles
+        .iter()
+        .position(|title| title.trim().to_lowercase() == built_in);
+    Some(launcher.unwrap_or(0))
+}
+
+/// Find Open Stage Control's launcher, preferring it over the surface window.
+/// See [`preferred_launcher`] for the rule.
+///
+/// What the F5 step wants: on a first LAUNCH the launcher is the only Open
+/// Stage Control window there is, and it is the one that has to come forward.
+pub fn find_launcher_window(title_substring: &str, built_in: &str) -> Option<HWND> {
+    let matches = matching_windows(title_substring);
+    let titles: Vec<&str> = matches.iter().map(|(title, _)| title.as_str()).collect();
+    preferred_launcher(&titles, built_in).map(|at| matches[at].1)
 }
 
 /// Which of the matching windows to snap, as an index into `titles`.
@@ -672,6 +697,63 @@ mod tests {
         assert_eq!(
             preferred_window(
                 &["  OPEN STAGE CONTROL  ", OSC_SURFACE],
+                OPEN_STAGE_CONTROL_WINDOW_DEFAULT
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn nothing_matching_is_no_launcher() {
+        assert_eq!(
+            preferred_launcher(&[], OPEN_STAGE_CONTROL_WINDOW_DEFAULT),
+            None
+        );
+    }
+
+    /// The case the launcher rule is for. The surface was left open in front —
+    /// the server stopped from the launcher, say — and F5 has to reach the
+    /// launcher behind it, because in the surface it starts nothing.
+    #[test]
+    fn the_surface_in_front_does_not_get_the_f5() {
+        assert_eq!(
+            preferred_launcher(
+                &[OSC_SURFACE, OSC_LAUNCHER],
+                OPEN_STAGE_CONTROL_WINDOW_DEFAULT
+            ),
+            Some(1)
+        );
+    }
+
+    /// The ordinary first LAUNCH, which has to keep working: the launcher is
+    /// up and in front, the surface not yet.
+    #[test]
+    fn the_launcher_in_front_still_gets_the_f5() {
+        assert_eq!(
+            preferred_launcher(
+                &[OSC_LAUNCHER, OSC_SURFACE],
+                OPEN_STAGE_CONTROL_WINDOW_DEFAULT
+            ),
+            Some(0)
+        );
+    }
+
+    /// No launcher among the matches — a window-name setting that names some
+    /// other title, say. There is nothing better to pick, so the frontmost one
+    /// is picked, exactly as the F5 step did before this rule existed.
+    #[test]
+    fn without_a_launcher_the_frontmost_match_gets_the_f5() {
+        assert_eq!(
+            preferred_launcher(&[OSC_SURFACE], OPEN_STAGE_CONTROL_WINDOW_DEFAULT),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn the_launcher_is_recognised_whatever_its_case_or_padding() {
+        assert_eq!(
+            preferred_launcher(
+                &[OSC_SURFACE, "  OPEN STAGE CONTROL  "],
                 OPEN_STAGE_CONTROL_WINDOW_DEFAULT
             ),
             Some(1)

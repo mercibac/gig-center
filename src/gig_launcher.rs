@@ -1,11 +1,9 @@
 use crate::settings::Settings;
-use enigo::{Enigo, Key, Keyboard, Settings as EnigoSettings};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
-use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
 
 fn get_wifi_ip() -> Option<String> {
     // Keep ipconfig's console host hidden so no window flashes on screen.
@@ -165,6 +163,13 @@ fn launch_programs(settings: &Settings) {
         .args(["/C", "start", "", osc_path])
         .spawn();
 
+    // Twelve seconds before the server is started, as there always were —
+    // though now a floor rather than a guess at when the launcher is up, since
+    // osc_server waits for the launcher itself. The floor stays for the
+    // custom module this rig loads into Open Stage Control, which keeps the
+    // surface and Gig Performer in step: it reads Gig Performer's state the
+    // moment the surface loads, so a server started sooner could bring the
+    // surface up before Gig Performer has anything to tell it.
     thread::sleep(Duration::from_secs(12));
 
     let ip_address = get_wifi_ip().unwrap_or_else(|| {
@@ -172,51 +177,28 @@ fn launch_programs(settings: &Settings) {
         "127.0.0.1".to_string()
     });
 
-    // Bring OSC to top. This reads the same setting the snap step does, and
-    // for the same reason — a name that stopped matching would otherwise
-    // break the F5 and the snap at different moments, and only one of them
-    // would say so. It is not, however, the same window: F5 belongs to the
-    // launcher, while the snap wants the surface that appears once the server
-    // is up. One name reaches both because the launcher's title is the bare
-    // product name and the surface's begins with it.
-    //
-    // Deliberately the frontmost match and not snap::find_window_to_snap:
-    // nothing but the launcher is open this early, and if the surface is up
-    // after all — a second LAUNCH over a running server — then F5 belongs to
-    // the launcher even so.
+    // Start the server. The window it is started from reads the same setting
+    // the snap step does, and for the same reason — a name that stopped
+    // matching would otherwise break the F5 and the snap at different moments,
+    // and only one of them would say so. It is not, however, the same window:
+    // F5 belongs to the launcher, while the snap wants the surface that
+    // appears once the server is up. One name reaches both because the
+    // launcher's title is the bare product name and the surface's begins with
+    // it; snap::find_launcher_window and snap::find_window_to_snap each prefer
+    // their own.
     let osc_window = crate::snap::window_name(
         &settings.window_names.open_stage_control,
         crate::snap::OPEN_STAGE_CONTROL_WINDOW_DEFAULT,
     );
-    if let Some(hwnd) = crate::snap::find_window_by_title(osc_window) {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
-        }
-        thread::sleep(Duration::from_secs(1));
-    } else {
-        console_log!(
-            "Could not find an Open Stage Control window matching \"{osc_window}\" to foreground."
-        );
-    }
+    crate::osc_server::start(osc_window);
 
-    // Losing the input device only costs us the Open Stage Control setup — the
-    // phone still gets the URL below, so log it and carry on rather than panic.
-    match Enigo::new(&EnigoSettings::default()) {
-        Ok(mut enigo) => {
-            thread::sleep(Duration::from_secs(2));
-
-            // Start the server
-            let _ = enigo.key(Key::F5, enigo::Direction::Click);
-            thread::sleep(Duration::from_secs(3));
-        }
-        Err(e) => {
-            console_log!("Error: could not take control of the keyboard/mouse ({e}).");
-            console_log!("Open Stage Control was launched but not configured — set it up by hand.");
-        }
-    }
-
-    open_url_on_phone(&format!("http://{}:8080", ip_address), &settings.phone_name);
+    // Sent whatever the server said: the console has told the performer
+    // already, and a server started by hand afterwards answers at this same
+    // address.
+    open_url_on_phone(
+        &format!("http://{}:{}", ip_address, crate::osc_server::PORT),
+        &settings.phone_name,
+    );
 }
 
 pub fn main(settings: Settings) {
