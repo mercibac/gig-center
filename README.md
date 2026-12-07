@@ -67,6 +67,8 @@ gig-center/
 │   ├── settings.rs          Load/save settings.json
 │   ├── console.rs           Thread-safe log buffer feeding the on-screen console
 │   ├── gig_launcher.rs      The LAUNCH GIG RIG sequence
+│   ├── osc_server.rs        Starts the Open Stage Control server, and checks it answers
+│   ├── foreground.rs        Brings a window to the front, and checks it got there
 │   ├── gig_close.rs         The CLEAR DECK sequence
 │   ├── connection.rs        Wi-Fi / hotspot detection
 │   ├── snap.rs              Window positioning
@@ -341,6 +343,12 @@ window whose *whole* title is the built-in name, since that is the launcher
 and nothing else; with only one match, or with none that are more specific,
 it takes the frontmost as before.
 
+The F5 does the reverse: it looks for the window whose whole title is the
+built-in name, since that is the launcher, and takes the frontmost match only
+when there is none. See
+[Starting the Open Stage Control server](#starting-the-open-stage-control-server)
+for what happens once it has found it.
+
 The comparison is against the built-in name rather than against whatever was
 typed, so a field holding a window's exact title — which is what
 `gig_performer` holds here — still names that window and cannot lose it to
@@ -391,6 +399,58 @@ the field could not be read.
 A packaged build keeps its own `settings.json` next to the `.exe`. Nothing ships
 bundled alongside it, so a fresh install starts from the built-in defaults and
 writes the file on first save.
+
+## Starting the Open Stage Control server
+
+LAUNCH starts the server the way a hand would: it brings Open Stage Control's
+launcher to the front and presses F5, the launcher's own shortcut for
+**Start**. The shortcut lives inside the launcher's page rather than in
+Windows, so F5 only starts anything while the launcher has the keyboard, and
+the keystroke goes to whichever window has it at that moment.
+
+That is what made the server start only sometimes. Windows will not bring
+another program's window forward for a program that is neither in front nor
+the last to receive input, and by the time LAUNCH gets there Gig Performer is
+usually in front, loading — touching the mouse during LAUNCH is enough to
+cost Gig Center the right. The refusal is silent, so F5 went to Gig Performer
+instead, and nothing said so. It had worked until the launcher stopped being
+clicked and started being sent F5: Windows activates whatever is clicked, so
+the old click was what had been bringing the launcher forward all along.
+
+The step, in `src/osc_server.rs` and `src/foreground.rs`, now checks each
+thing it used to assume:
+
+1. It asks the server first. Already up — a second LAUNCH — and F5 is
+   skipped. Something else answering on port 8080 is named in the console,
+   and F5 is skipped too, since it cannot help.
+2. It waits for the launcher and brings it to the front: a plain request
+   first, then one made on behalf of the window in front, then a click on the
+   launcher's title bar. The click is the only one that shows, as the cursor
+   jumps there and back. Windows is asked after each which window is actually
+   in front.
+3. It presses F5 only once the launcher is confirmed in front, half a second
+   after it got there rather than three.
+4. It asks the server until it answers, and says so in the console:
+
+   ```
+   Open Stage Control server is up: http://127.0.0.1:8080 answered after 2.4s.
+   ```
+
+5. Three attempts, then the console says to press F5 by hand.
+
+The check is an HTTP request for the page the phone loads, made by the app
+itself rather than through `netstat` or `curl`, so that it can tell Open Stage
+Control apart from anything else on the port. The same check by hand prints
+`200` when the server is up:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8080
+```
+
+The Fn key has no part in any of it. The F5 is injected as a virtual key,
+above the keyboard drivers, and Fn and Fn Lock only change what a physical key
+sends, inside the keyboard's firmware, which an injected key never passes
+through.
 
 ## Regenerating the assets
 
