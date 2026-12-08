@@ -4,33 +4,18 @@ use std::path::Path;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
+use std::net::{SocketAddr, UdpSocket};
 
 fn get_wifi_ip() -> Option<String> {
-    // Keep ipconfig's console host hidden so no window flashes on screen.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let output = Command::new("ipconfig")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut in_wifi = false;
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    let target: SocketAddr = "8.8.8.8:80".parse().ok()?;
+    socket.connect(target).ok()?;
 
-    for line in text.lines() {
-        let line = line.trim();
-        let lower = line.to_lowercase();
-        if lower.starts_with("wireless") || lower.starts_with("wi-fi") {
-            in_wifi = true;
-        } else if lower.starts_with("ethernet adapter") || lower.starts_with("unknown adapter") {
-            in_wifi = false;
-        }
-
-        if in_wifi && lower.starts_with("ipv4 address") {
-            if let Some(ip) = line.split(':').nth(1) {
-                return Some(ip.trim().to_string());
-            }
-        }
+    let local_addr = socket.local_addr().ok()?;
+    match local_addr.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip.to_string()),
+        _ => None,
     }
-    None
 }
 
 fn run_cmd(args: &[&str]) {

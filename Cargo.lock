@@ -1666,7 +1666,6 @@ name = "gig-center"
 version = "1.2.2"
 dependencies = [
  "enigo",
- "glob",
  "image",
  "imageproc",
  "midir",
