@@ -1,10 +1,10 @@
 use crate::settings::Settings;
+use std::net::{SocketAddr, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
-use std::net::{SocketAddr, UdpSocket};
 
 fn get_wifi_ip() -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
